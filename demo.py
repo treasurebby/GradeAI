@@ -18,6 +18,9 @@ def main():
     result = run_task(network, agents, exam)
     print(f"  team (found by discovery): {result['team']}")
     print(f"  marker method: {result['method']}")
+    for e in network.log.entries:
+        if e["event"] == "trust_down":
+            print(f"  ! {e['agent']} failed and was replaced: {e['reason']}")
     for sid, total in result["report"]["totals"].items():
         tag = "  (hidden lecturer-marked check script)" if sid in exam["hidden"] else ""
         print(f"  {sid}: {total}/{result['report']['max']}{tag}")

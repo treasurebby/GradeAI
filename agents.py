@@ -3,7 +3,11 @@ used by the attacks. Each agent signs everything it sends."""
 import json
 import os
 import re
+import random
+import time
+import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 
 from identity import Identity
 
@@ -71,12 +75,33 @@ def keyword_points(question, answer) -> list:
     return points
 
 
+ENV_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
+
+
+def load_env_file(path=ENV_FILE):
+    """Read KEY=VALUE lines from a git-ignored .env file into the environment.
+    Variables already set in the shell win."""
+    if not os.path.exists(path):
+        return
+    with open(path, encoding="utf-8-sig") as f:
+        for line in f:
+            name, sep, value = line.strip().partition("=")
+            if sep and name and not name.startswith("#"):
+                os.environ.setdefault(name.strip(), value.strip().strip('"'))
+
+
+load_env_file()
+
+
 def ai_config():
-    """URL, model and key come from the environment only. Never commit keys."""
+    """URL, model and key come from the environment (or .env) only. Never commit keys."""
     url, model, key = (os.environ.get(v) for v in
                        ("GRADEAI_API_URL", "GRADEAI_MODEL", "GRADEAI_API_KEY"))
     return (url.rstrip("/"), model, key) if url and model and key else None
 
+
+AI_RETRIES = 5        # attempts per student on 429/5xx, with exponential backoff
+AI_PARALLEL = 4       # students marked at once
 
 AI_INSTRUCTIONS = (
     "You are an exam marker. For each marking point decide whether the student's "
@@ -99,18 +124,26 @@ def ai_mark_student(guide, answers: dict) -> dict:
                                       for p in q["points"]]} for q in guide],
         "student_answers": answers,
     }
-    request = urllib.request.Request(
-        f"{url}/chat/completions",
-        data=json.dumps({
-            "model": model, "temperature": 0,
-            "messages": [{"role": "system", "content": AI_INSTRUCTIONS},
-                         {"role": "user", "content": json.dumps(prompt)}],
-        }).encode(),
-        headers={"Content-Type": "application/json", "Authorization": f"Bearer {key}"},
-    )
-    with urllib.request.urlopen(request, timeout=60) as response:
-        content = json.load(response)["choices"][0]["message"]["content"]
-    return json.loads(content[content.find("{"): content.rfind("}") + 1])
+    body = json.dumps({
+        "model": model, "temperature": 0,
+        "response_format": {"type": "json_object"},
+        "messages": [{"role": "system", "content": AI_INSTRUCTIONS},
+                     {"role": "user", "content": json.dumps(prompt)}],
+    }).encode()
+    for attempt in range(AI_RETRIES):
+        request = urllib.request.Request(
+            f"{url}/chat/completions", data=body,
+            headers={"Content-Type": "application/json", "Authorization": f"Bearer {key}"})
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response:
+                content = json.load(response)["choices"][0]["message"]["content"]
+            break
+        except urllib.error.HTTPError as err:  # rate limit or overload: wait and retry
+            if err.code not in (429, 500, 502, 503) or attempt == AI_RETRIES - 1:
+                raise
+            time.sleep(2 ** attempt + random.random())
+    # Take the first complete JSON object and ignore anything after it.
+    return json.JSONDecoder().raw_decode(content[content.find("{"):])[0]
 
 
 def score_entry(points) -> dict:
@@ -128,19 +161,20 @@ class Marker(Agent):
         self.use_ai = use_ai
 
     def do(self, data):
-        guide, marks = data["guide"], {}
-        method = "ai" if self.use_ai else "keyword (cannot detect negation)"
-        for sid, answers in data["answers"].items():
-            if self.use_ai:
-                try:
-                    raw = ai_mark_student(guide, answers)
-                except Exception as err:  # network, quota, bad JSON: report it, the check fails
-                    return {"method": method, "error": f"AI call failed: {err}", "marks": {}}
-                marks[sid] = {q["id"]: score_entry(raw.get(q["id"], [])) for q in guide}
-            else:
-                marks[sid] = {q["id"]: score_entry(keyword_points(q, answers.get(q["id"], "")))
-                              for q in guide}
-        return {"method": method, "marks": marks}
+        guide, answers = data["guide"], data["answers"]
+        if not self.use_ai:
+            marks = {sid: {q["id"]: score_entry(keyword_points(q, a.get(q["id"], ""))) for q in guide}
+                     for sid, a in answers.items()}
+            return {"method": "keyword (cannot detect negation)", "marks": marks}
+        try:  # one AI call per student, run in parallel
+            with ThreadPoolExecutor(max_workers=AI_PARALLEL) as pool:
+                raws = dict(zip(answers, pool.map(lambda a: ai_mark_student(guide, a),
+                                                  answers.values())))
+        except Exception as err:  # network, quota, bad JSON: report it, the check fails
+            return {"method": "ai", "error": f"AI call failed: {err}", "marks": {}}
+        marks = {sid: {q["id"]: score_entry(raw.get(q["id"], [])) for q in guide}
+                 for sid, raw in raws.items()}
+        return {"method": "ai", "marks": marks}
 
 
 # ---- Reporter -----------------------------------------------------------
