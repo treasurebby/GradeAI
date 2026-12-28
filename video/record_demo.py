@@ -22,6 +22,7 @@ OUT = ROOT / "video"
 WORK = OUT / "work"
 URL = "http://127.0.0.1:8000"
 VOICE = "Microsoft Zira Desktop"
+NEURAL_VOICE = "en-NG-EzinneNeural"
 
 CAPTION_JS = """
 (() => {
@@ -106,11 +107,93 @@ def act_approve(page):
     time.sleep(4)  # hold on the RELEASED results
 
 
+SLIDE_CSS = """
+*{box-sizing:border-box;margin:0}body{height:100vh;overflow:hidden;font-family:'Segoe UI',system-ui,sans-serif;
+background:radial-gradient(circle at 20% 10%,#2b5cff 0,#0b1638 55%,#060b1f 100%);color:#fff;display:flex;
+flex-direction:column;justify-content:center;padding:60px 90px}
+h1{font-size:64px;font-weight:800;letter-spacing:-1px}h2{font-size:40px;font-weight:800;margin-bottom:28px}
+.tag{align-self:flex-start;display:inline-block;background:#ffd34d;color:#0b1638;font-weight:800;padding:6px 16px;border-radius:99px;margin-bottom:22px}
+.sub{font-size:26px;color:#c7d3ff;margin-top:18px;max-width:1000px}
+.in{opacity:0;transform:translateY(24px);animation:in .7s ease forwards}
+@keyframes in{to{opacity:1;transform:none}}
+.cards{display:flex;gap:26px}.card{flex:1;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.18);
+border-radius:18px;padding:28px}.big{font-size:58px;font-weight:800;color:#ffd34d}.card p{font-size:20px;color:#dbe3ff;margin-top:6px}
+.flow{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.box{background:#fff;color:#0b1638;border-radius:14px;
+padding:16px 18px;font-weight:700;font-size:19px;min-width:150px;text-align:center}.box small{display:block;font-weight:500;color:#556;font-size:14px}
+.box.hot{background:#ffd34d}.arrow{font-size:30px;color:#9fb4ff}
+.pain{font-size:24px;color:#ffb3b3;margin-top:30px}.ring{position:absolute;right:-120px;top:-120px;width:480px;height:480px;
+border-radius:50%;border:40px solid rgba(255,211,77,.25);animation:spin 12s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
+"""
+
+
+def slide(inner):
+    return f"<!DOCTYPE html><html><head><style>{SLIDE_CSS}</style></head><body><div class='ring'></div>{inner}</body></html>"
+
+
+def delay(i):
+    return f"style='animation-delay:{i * 0.6:.1f}s'"
+
+
+SLIDE_TITLE = slide(f"""<span class='tag in'>Dumroo Hackathon 2026 · Problem 2</span>
+<h1 class='in' {delay(1)}>Grade AI</h1>
+<p class='sub in' {delay(2)}>Theory answers marked by a team of AI agents, checked before anyone trusts them, approved by the lecturer.</p>""")
+
+SLIDE_PAIN = slide(f"""<h2 class='in'>The problem: theory scripts take days to mark</h2>
+<div class='cards'>
+<div class='card in' {delay(1)}><div class='big'>50 hrs</div><p>to mark 300 scripts by hand</p></div>
+<div class='card in' {delay(2)}><div class='big'>₦110,000</div><p>of lecturer time per sitting</p></div>
+<div class='card in' {delay(3)}><div class='big'>₦9.9bn</div><p>of marking time a year, nationally</p></div>
+</div>
+<p class='pain in' {delay(4)}>Results wait. Students wait. And a disputed score is hard to explain.</p>
+<p class='sub in' {delay(5)} style='font-size:16px'>Estimates: 10 min per script, ₦2,200 per lecturer hour, 2.1M students (NUC).</p>""")
+
+SLIDE_FLOW = slide(f"""<h2 class='in'>How it works: no mark is released without a check and approval</h2>
+<div class='flow'>
+<div class='box in' {delay(1)}>Lecturer<small>guide + scripts</small></div><span class='arrow in' {delay(1)}>→</span>
+<div class='box in' {delay(2)}>Reader agent<small>splits answers</small></div><span class='arrow in' {delay(2)}>→</span>
+<div class='box in' {delay(3)}>Marker agent<small>scores with quotes</small></div><span class='arrow in' {delay(3)}>→</span>
+<div class='box hot in' {delay(4)}>Network check<small>fail: trust drops</small></div><span class='arrow in' {delay(4)}>→</span>
+<div class='box in' {delay(5)}>Reporter agent<small>totals, weak spots</small></div><span class='arrow in' {delay(5)}>→</span>
+<div class='box hot in' {delay(6)}>Lecturer approves<small>results released</small></div>
+</div>
+<p class='sub in' {delay(7)}>Agents find each other by skill, permission and trust. Every message is signed. Hidden lecturer-marked scripts test every batch.</p>""")
+
+SLIDE_END = slide(f"""<span class='tag in'>Grade AI</span>
+<h1 class='in' {delay(1)} style='font-size:52px'>Faster marking you can question.</h1>
+<p class='sub in' {delay(2)}>Every mark shows its reason.</p>
+<div class='cards' style='margin-top:40px'>
+<div class='card in' {delay(3)}><div class='big' style='font-size:40px'>₦100</div><p>per marked script</p></div>
+<div class='card in' {delay(4)}><div class='big' style='font-size:40px'>3 attacks</div><p>blocked, one known gap shown honestly</p></div>
+<div class='card in' {delay(5)}><div class='big' style='font-size:40px'>github.com</div><p>treasurebby/GradeAI</p></div>
+</div>""")
+
+
+def show_slide(html):
+    def run(page):
+        page.evaluate("() => localStorage.setItem('caption', '')")
+        page.evaluate("h => { document.open(); document.write(h); document.close(); }", html)
+    return run
+
+
+def open_dashboard(page):
+    page.goto(URL)
+    top(page)
+
+
 SEGMENTS = [
-    ("Grade AI: a trust network for AI marking agents",
-     "This is Grade AI, built for the Dumroo hackathon, problem two. Three A.I. agents mark theory "
-     "exam scripts together, and the network checks their work before anyone trusts it. "
-     "The lecturer stays in control.", lambda p: top(p)),
+    ("", "This is Grade AI, built for the Dumroo hackathon, problem two. A team of A.I. agents marks "
+     "theory exam scripts, the network checks their work, and the lecturer has the final say.",
+     show_slide(SLIDE_TITLE)),
+    ("", "Here is the pain. Marking three hundred theory scripts by hand takes about fifty hours. That is "
+     "around one hundred and ten thousand naira of lecturer time for one sitting, and nearly ten billion "
+     "naira a year across Nigeria. Results are delayed, students wait, and when a student disputes a "
+     "score, it is hard to explain.", show_slide(SLIDE_PAIN)),
+    ("", "Grade AI fixes this with three agents. A reader splits each script into answers. A marker scores "
+     "every point and must quote the student. The network checks the work, and trust drops on failure. "
+     "A reporter totals the marks, and the lecturer approves before anything is released.",
+     show_slide(SLIDE_FLOW)),
+    ("The lecturer dashboard",
+     "Now the real system. This is the lecturer's dashboard, running live.", open_dashboard),
     ("Agent profiles: skill, owner, permissions, trust",
      "Each agent has a profile: what it can do, who owns it, what data it may access, its public key, "
      "and a trust score. Every agent starts at zero point four. Below zero point three, it gets no work.",
@@ -146,16 +229,27 @@ SEGMENTS = [
      "check, and its trust goes up. Only human review catches it. That is why the lecturer must approve.",
      act_attack("Known gap")),
     ("Lecturer approves: results released",
-     "So the lecturer reviews the draft and releases it. Grade AI: faster marking you can question, "
-     "because every mark shows its reason.", act_approve),
+     "So the lecturer reviews the draft and releases it.", act_approve),
+    ("", "Grade AI. Faster marking you can question, because every mark shows its reason. We charge one "
+     "hundred naira per script, far less than the lecturer time it saves. The code is on GitHub. Thank you.",
+     show_slide(SLIDE_END)),
 ]
 
 
 def speak(text, path):
-    script = ("Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
-              f"$s.SelectVoice('{VOICE}'); $s.Rate = 0; $s.SetOutputToWaveFile('{path}'); "
-              "$s.Speak([Console]::In.ReadToEnd()); $s.Dispose()")
-    subprocess.run(["powershell", "-NoProfile", "-Command", script], input=text, text=True, check=True)
+    """Neural female voice (Nigerian English) via edge-tts; Windows voice as fallback."""
+    mp3 = path.with_suffix(".mp3")
+    try:
+        subprocess.run([sys.executable, "-m", "edge_tts", "--voice", NEURAL_VOICE, "--rate", "+5%",
+                        "--text", text, "--write-media", str(mp3)], check=True, timeout=60,
+                       capture_output=True)
+        subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-loglevel", "error", "-i", str(mp3),
+                        "-ar", "24000", "-ac", "1", str(path)], check=True)
+    except Exception:
+        script = ("Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
+                  f"$s.SelectVoice('{VOICE}'); $s.SetOutputToWaveFile('{path}'); "
+                  "$s.Speak([Console]::In.ReadToEnd()); $s.Dispose()")
+        subprocess.run(["powershell", "-NoProfile", "-Command", script], input=text, text=True, check=True)
     with wave.open(str(path)) as w:
         return w.getnframes() / w.getframerate()
 
